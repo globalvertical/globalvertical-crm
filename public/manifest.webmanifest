@@ -1,0 +1,50 @@
+{
+  "name": "Global Vertical · 客户询盘与订单跟踪",
+  "short_name": "GV CRM",
+  "description": "采购 + 物流双板块客户跟单平台：询盘、订单、轨迹、版本快照与跟进提醒。",
+  "id": "/dashboard",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "background_color": "#FBF7EF",
+  "theme_color": "#122A44",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "orientation": "any",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "提醒中心",
+      "short_name": "提醒",
+      "url": "/reminders",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "客户列表",
+      "short_name": "客户",
+      "url": "/customers",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

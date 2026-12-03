@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --stone-50: #fbf7ef;
+  --stone-200: #e9dfcd;
+  --navy-900: #122a44;
+  --copper-700: #a46b2a;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-stone-50 font-ui text-navy-900 antialiased;
+    background-image: radial-gradient(1200px 600px at 100% -10%, rgba(164, 107, 42, 0.06), transparent 60%),
+      radial-gradient(900px 500px at -10% 0%, rgba(18, 42, 68, 0.05), transparent 55%);
+    background-attachment: fixed;
+  }
+  ::selection {
+    background: rgba(164, 107, 42, 0.18);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(18, 42, 68, 0.22) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgba(18, 42, 68, 0.18);
+    border-radius: 999px;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-stone-200/80 bg-white shadow-card;
+  }
+  .card-pad {
+    @apply p-5 sm:p-6;
+  }
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-1.5 rounded-xl text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-copper-400 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+    padding: 0.5rem 0.9rem;
+  }
+  .btn-primary {
+    @apply btn bg-navy-900 text-white hover:bg-navy-800 active:bg-navy-950;
+  }
+  .btn-copper {
+    @apply btn bg-copper-700 text-white hover:bg-copper-800;
+  }
+  .btn-ghost {
+    @apply btn border border-stone-200 bg-white text-navy-800 hover:border-stone-300 hover:bg-stone-50;
+  }
+  .btn-subtle {
+    @apply btn text-navy-700 hover:bg-stone-100;
+  }
+  .btn-danger {
+    @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50;
+  }
+  .btn-xs {
+    @apply rounded-lg px-2 py-1 text-xs;
+  }
+  .input {
+    @apply w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-navy-900 placeholder:text-navy-300/70 shadow-sm transition focus:border-copper-400 focus:outline-none focus:ring-2 focus:ring-copper-100 disabled:bg-stone-50;
+  }
+  .label {
+    @apply mb-1 block text-[12px] font-medium tracking-wide text-navy-700;
+  }
+  .field-error {
+    @apply mt-1 text-[12px] text-red-600;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-5;
+  }
+  .table-head {
+    @apply bg-stone-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-navy-500;
+  }
+  .table-cell {
+    @apply border-t border-stone-200/70 px-3 py-2.5 align-top text-[13px] text-navy-800;
+  }
+  .link {
+    @apply text-copper-700 underline-offset-2 hover:underline;
+  }
+  .skeleton {
+    @apply relative overflow-hidden rounded-lg bg-stone-100;
+  }
+  .skeleton::after {
+    content: '';
+    @apply absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/70 to-transparent;
+    animation: shimmer 1.4s infinite;
+  }
+  .prose-note {
+    @apply whitespace-pre-wrap break-words text-[13px] leading-relaxed text-navy-800;
+  }
+  .scroll-x {
+    @apply overflow-x-auto;
+  }
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

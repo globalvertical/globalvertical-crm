@@ -1,0 +1,123 @@
+name: gvcrm
+
+x-app-env: &app-env
+  NODE_ENV: production
+  TZ: Asia/Shanghai
+  DATABASE_URL: postgresql://${POSTGRES_USER:-gvcrm}:${POSTGRES_PASSWORD:-gvcrm}@db:5432/${POSTGRES_DB:-gvcrm}?schema=public
+  AUTH_SECRET: ${AUTH_SECRET:-please-change-this-secret-in-production-0123456789}
+  AUTH_COOKIE_NAME: gv_session
+  SESSION_TTL_HOURS: "168"
+  # set to "true" when the site is served over HTTPS (recommended in production)
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  APP_URL: ${APP_URL:-http://localhost:3000}
+  APP_NAME: Global Vertical
+  STORAGE_DRIVER: local
+  UPLOAD_DIR: /app/storage/uploads
+  BACKUP_DIR: /app/storage/backups
+  MAX_UPLOAD_MB: "10"
+  PDF_FONT_PATH: /app/public/fonts/SimHei.ttf
+  PDF_LOGO_PATH: /app/public/brand/logo.png
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@globalvertical.example}
+  CRON_SECRET: ${CRON_SECRET:-local-cron-secret-change-me}
+  DAILY_DIGEST_CRON: ${DAILY_DIGEST_CRON:-0 9 * * *}
+  BACKUP_CRON: ${BACKUP_CRON:-30 2 * * *}
+  BACKUP_KEEP: "30"
+  WECOM_WEBHOOK_URL: ${WECOM_WEBHOOK_URL:-}
+  DINGTALK_WEBHOOK_URL: ${DINGTALK_WEBHOOK_URL:-}
+  EMAIL_WEBHOOK_URL: ${EMAIL_WEBHOOK_URL:-}
+  SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@globalvertical.local}
+  SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-Admin@12345}
+
+x-build: &app-build
+  context: .
+  target: builder
+  args:
+    DATABASE_PROVIDER: postgresql
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: gvcrm-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gvcrm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gvcrm}
+      POSTGRES_DB: ${POSTGRES_DB:-gvcrm}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-gvcrm} -d ${POSTGRES_DB:-gvcrm}']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build:
+      <<: *app-build
+    container_name: gvcrm-migrate
+    command: sh -c "npx prisma db push --skip-generate"
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: 'no'
+
+  web:
+    build:
+      context: .
+      target: runner
+      args:
+        DATABASE_PROVIDER: postgresql
+    container_name: gvcrm-web
+    restart: unless-stopped
+    environment: *app-env
+    ports:
+      - '${WEB_PORT:-3000}:3000'
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/api/health']
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    build:
+      <<: *app-build
+    container_name: gvcrm-worker
+    restart: unless-stopped
+    command: sh -c "npx tsx src/worker/index.ts"
+    environment: *app-env
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # one-shot: docker compose --profile seed run --rm seed
+  seed:
+    build:
+      <<: *app-build
+    container_name: gvcrm-seed
+    profiles: ['seed']
+    command: sh -c "npx tsx prisma/seed.ts"
+    environment: *app-env
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
+volumes:
+  pgdata:
+  storage:

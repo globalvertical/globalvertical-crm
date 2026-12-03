@@ -1,0 +1,611 @@
+// ============================================================================
+// Global Vertical CRM — Prisma schema
+// ----------------------------------------------------------------------------
+// Default provider is SQLite so the demo boots with zero infrastructure.
+// For PostgreSQL run:  npm run db:provider:postgres   (rewrites the provider)
+//                      npx prisma migrate dev --name init
+//
+// NOTE: intentionally no `enum` and no `json` columns so the very same schema
+// runs on SQLite and PostgreSQL. Enum-ish values are plain strings validated by
+// zod at the API boundary; JSON payloads are stored as TEXT and parsed by
+// src/lib/json.ts helpers.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Identity & access
+// ---------------------------------------------------------------------------
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  key         String   @unique // ADMIN | PURCHASING | LOGISTICS | VIEWER
+  name        String
+  description String   @default("")
+  permissions String   @default("[]")
+  isSystem    Boolean  @default(false)
+  users       User[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  roleId       Int
+  role         Role      @relation(fields: [roleId], references: [id])
+  isActive     Boolean   @default(true)
+  phone        String    @default("")
+  jobTitle     String    @default("")
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  ownedCustomers   Customer[]          @relation("CustomerOwner")
+  createdCustomers Customer[]          @relation("CustomerCreatedBy")
+  ownedInquiries   Inquiry[]           @relation("InquiryOwner")
+  createdInquiries Inquiry[]           @relation("InquiryCreatedBy")
+  ownedPurchases   PurchaseOrder[]     @relation("PurchaseOwner")
+  ownedLogistics   LogisticsOrder[]    @relation("LogisticsOwner")
+  ownedOrders      OrderMaster[]       @relation("OrderOwner")
+  notedItems       Note[]
+  attachments      Attachment[]
+  auditLogs        AuditLog[]
+  versions         VersionSnapshot[]
+  completedTasks   FollowUpTask[]      @relation("TaskCompletedBy")
+  ordersCreated    OrderMaster[]       @relation("OrderCreatedBy")
+  exportLogs       ExportLog[]
+  backups          BackupRecord[]
+  pushSubs         WebPushSubscription[]
+  notifications    Notification[]
+  links            OrderLink[]
+
+  @@index([roleId])
+}
+
+// ---------------------------------------------------------------------------
+// Customer
+// ---------------------------------------------------------------------------
+
+model Customer {
+  id             String    @id @default(cuid())
+  code           String    @unique // CUS-0001
+  name           String
+  company        String    @default("")
+  contactName    String    @default("")
+  phone          String    @default("")
+  email          String    @default("")
+  wechat         String    @default("")
+  country        String    @default("")
+  address        String    @default("")
+  source         String    @default("REFERRAL") // REFERRAL | WEBSITE | FAIR | SOCIAL | OUTBOUND | OTHER
+  tags           String    @default("[]")
+  level          String    @default("B") // A | B | C
+  status         String    @default("ACTIVE") // ACTIVE | ARCHIVED
+  remark         String    @default("")
+  ownerId        String?
+  owner          User?     @relation("CustomerOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdById    String?
+  createdBy      User?     @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  lastFollowUpAt DateTime?
+  nextFollowUpAt DateTime?
+  lastContactAt  DateTime?
+  overdueDays    Int       @default(0)
+  isOverdue      Boolean   @default(false)
+
+  inquiries       Inquiry[]
+  purchaseOrders  PurchaseOrder[]
+  logisticsOrders LogisticsOrder[]
+  orders          OrderMaster[]
+  followUpTasks   FollowUpTask[]
+  notes           Note[]
+  attachments     Attachment[]
+  auditLogs       AuditLog[]
+  versions        VersionSnapshot[]
+  exportLogs      ExportLog[]
+  notifications   Notification[]
+  links           OrderLink[]
+
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([name])
+  @@index([status])
+  @@index([isOverdue])
+  @@index([ownerId])
+  @@index([lastFollowUpAt])
+}
+
+// ---------------------------------------------------------------------------
+// Purchasing board
+// ---------------------------------------------------------------------------
+
+model Inquiry {
+  id                 String       @id @default(cuid())
+  inquiryNo          String       @unique // INQ-0001
+  customerId         String
+  customer           Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  inquiryAt          DateTime     @default(now())
+  source             String       @default("EMAIL")
+  productRequirement String
+  quantity           String       @default("")
+  targetPrice        Float?
+  quotedAmount       Float?
+  quotedCurrency     String       @default("USD")
+  quoteStatus        String       @default("PENDING") // PENDING | QUOTED | ACCEPTED | REJECTED | EXPIRED
+  followUpStatus     String       @default("NEW") // NEW | CONTACTED | QUOTED | NEGOTIATING | WON | LOST | DROPPED
+  priority           String       @default("MEDIUM") // LOW | MEDIUM | HIGH
+  ownerId            String?
+  owner              User?        @relation("InquiryOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdById        String?
+  createdBy          User?        @relation("InquiryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  remark             String       @default("")
+  nextFollowUpAt     DateTime?
+  orderId            String?
+  order              OrderMaster? @relation("InquiryOrder", fields: [orderId], references: [id], onDelete: SetNull)
+  version            Int          @default(1)
+  deletedAt          DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@index([customerId])
+  @@index([followUpStatus])
+  @@index([inquiryAt])
+}
+
+model PurchaseOrder {
+  id             String       @id @default(cuid())
+  poNo           String       @unique // PO-2026-0001
+  customerId     String
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderMasterId  String?      @unique
+  order          OrderMaster? @relation(fields: [orderMasterId], references: [id], onDelete: SetNull)
+  supplier       String       @default("")
+  productSummary String       @default("")
+  quantity       String       @default("")
+  amount         Float?
+  currency       String       @default("USD")
+  status         String       @default("DRAFT") // DRAFT | CONFIRMED | PRODUCTION | READY | SHIPPED | COMPLETED | CANCELLED
+  orderedAt      DateTime     @default(now())
+  expectedAt     DateTime?
+  ownerId        String?
+  owner          User?        @relation("PurchaseOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  remark         String       @default("")
+  version        Int          @default(1)
+  deletedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  items OrderItem[]
+
+  @@index([customerId])
+  @@index([status])
+  @@index([orderedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Unified order master — the single spine shared by purchasing & logistics
+// ---------------------------------------------------------------------------
+
+model OrderMaster {
+  id           String    @id @default(cuid())
+  orderNo      String    @unique // SO-2026-0001
+  customerId   String
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  title        String    @default("")
+  status       String    @default("DRAFT") // DRAFT | CONFIRMED | IN_PRODUCTION | READY_TO_SHIP | IN_TRANSIT | ARRIVED | DELIVERED | COMPLETED | CANCELLED
+  totalAmount  Float?
+  currency     String    @default("USD")
+  orderDate    DateTime  @default(now())
+  promisedDate DateTime?
+  ownerId      String?
+  owner        User?     @relation("OrderOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdById  String?
+  createdBy    User?     @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  remark       String    @default("")
+  version      Int       @default(1)
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  purchaseOrder   PurchaseOrder?
+  logisticsOrders LogisticsOrder[]
+  items           OrderItem[]
+  links           OrderLink[]
+  notes           Note[]
+  attachments     Attachment[]
+  inquiries       Inquiry[]        @relation("InquiryOrder")
+  versions        VersionSnapshot[]
+
+  @@index([customerId])
+  @@index([status])
+  @@index([orderDate])
+}
+
+// ---------------------------------------------------------------------------
+// Logistics board
+// ---------------------------------------------------------------------------
+
+model LogisticsOrder {
+  id             String       @id @default(cuid())
+  loNo           String       @unique // LO-2026-0001
+  customerId     String
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderMasterId  String?
+  order          OrderMaster? @relation(fields: [orderMasterId], references: [id], onDelete: SetNull)
+  mode           String       @default("SEA") // SEA | AIR | EXPRESS | RAIL | ROAD
+  origin         String       @default("")
+  destination    String       @default("")
+  forwarder      String       @default("")
+  freightCost    Float?
+  currency       String       @default("USD")
+  status         String       @default("INQUIRY") // INQUIRY | QUOTED | BOOKED | PICKED_UP | IN_TRANSIT | ARRIVED | CUSTOMS | DELIVERED | COMPLETED | CANCELLED
+  quoteNo        String       @default("")
+  etd            DateTime?
+  eta            DateTime?
+  actualArrival  DateTime?
+  containerNo    String       @default("")
+  blNo           String       @default("")
+  trackingNo     String       @default("")
+  trackingUrl    String       @default("")
+  ownerId        String?
+  owner          User?        @relation("LogisticsOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  remark         String       @default("")
+  lastTrackingAt DateTime?
+  version        Int          @default(1)
+  deletedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  shipments      Shipment[]
+  trackingEvents TrackingEvent[]
+  items          OrderItem[]
+  attachments    Attachment[]
+
+  @@index([customerId])
+  @@index([orderMasterId])
+  @@index([status])
+}
+
+model Shipment {
+  id               String         @id @default(cuid())
+  shipmentNo       String         @unique // SHP-2026-0001
+  logisticsOrderId String
+  logisticsOrder   LogisticsOrder @relation(fields: [logisticsOrderId], references: [id], onDelete: Cascade)
+  mode             String         @default("SEA")
+  carrier          String         @default("")
+  containerNo      String         @default("")
+  sealNo           String         @default("")
+  blNo             String         @default("")
+  awbNo            String         @default("")
+  vessel           String         @default("")
+  voyage           String         @default("")
+  portOfLoading    String         @default("")
+  portOfDischarge  String         @default("")
+  etd              DateTime?
+  eta              DateTime?
+  status           String         @default("PLANNED")
+  packageCount     Int?
+  grossWeightKg    Float?
+  volumeCbm        Float?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  trackingEvents TrackingEvent[]
+
+  @@index([logisticsOrderId])
+}
+
+model TrackingEvent {
+  id               String         @id @default(cuid())
+  logisticsOrderId String
+  logisticsOrder   LogisticsOrder @relation(fields: [logisticsOrderId], references: [id], onDelete: Cascade)
+  shipmentId       String?
+  shipment         Shipment?      @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  eventAt          DateTime       @default(now())
+  status           String         @default("INFO")
+  location         String         @default("")
+  description      String         @default("")
+  source           String         @default("MANUAL")
+  createdById      String?
+  isMilestone      Boolean        @default(false)
+  deletedAt        DateTime?
+  createdAt        DateTime       @default(now())
+
+  @@index([logisticsOrderId])
+  @@index([eventAt])
+}
+
+// ---------------------------------------------------------------------------
+// Goods / cargo lines
+// ---------------------------------------------------------------------------
+
+model OrderItem {
+  id                String          @id @default(cuid())
+  customerId        String
+  orderMasterId     String?
+  order             OrderMaster?    @relation(fields: [orderMasterId], references: [id], onDelete: Cascade)
+  purchaseOrderId   String?
+  purchaseOrder     PurchaseOrder?  @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  logisticsOrderId  String?
+  logisticsOrder    LogisticsOrder? @relation(fields: [logisticsOrderId], references: [id], onDelete: SetNull)
+  name              String
+  description       String          @default("")
+  sku               String          @default("")
+  quantity          Float           @default(1)
+  unit              String          @default("PCS")
+  unitWeightKg      Float?
+  totalWeightKg     Float?
+  volumeCbm         Float?
+  packageCount      Int?
+  declaredValue     Float?
+  currency          String          @default("USD")
+  hsCode            String          @default("")
+  imageUrl          String          @default("")
+  imageAttachmentId String?
+  imageAttachment   Attachment?     @relation("ItemImage", fields: [imageAttachmentId], references: [id], onDelete: SetNull)
+  remark            String          @default("")
+  version           Int             @default(1)
+  deletedAt         DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  attachments Attachment[] @relation("ItemAttachments")
+
+  @@index([orderMasterId])
+  @@index([purchaseOrderId])
+  @@index([logisticsOrderId])
+  @@index([customerId])
+}
+
+// ---------------------------------------------------------------------------
+// Cross-board relations (the "关联表" required by the brief)
+// ---------------------------------------------------------------------------
+
+model OrderLink {
+  id            String       @id @default(cuid())
+  orderMasterId String?
+  order         OrderMaster? @relation(fields: [orderMasterId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  fromType      String // PURCHASE | LOGISTICS | ORDER
+  fromId        String
+  toType        String // PURCHASE | LOGISTICS | ORDER
+  toId          String
+  relationType  String       @default("FULFILLMENT") // FULFILLMENT | PARTIAL | SPLIT | REFERENCE
+  note          String       @default("")
+  createdById   String?
+  createdBy     User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+
+  @@unique([fromType, fromId, toType, toId])
+  @@index([orderMasterId])
+  @@index([customerId])
+}
+
+// ---------------------------------------------------------------------------
+// Collaboration: notes, attachments, audit, versions
+// ---------------------------------------------------------------------------
+
+model Note {
+  id            String       @id @default(cuid())
+  customerId    String
+  customer      Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderMasterId String?
+  order         OrderMaster? @relation(fields: [orderMasterId], references: [id], onDelete: SetNull)
+  scope         String       @default("CUSTOMER") // CUSTOMER | PURCHASE | LOGISTICS | ORDER
+  content       String
+  isDraft       Boolean      @default(false)
+  authorId      String?
+  author        User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  version       Int          @default(1)
+  deletedAt     DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  attachments Attachment[]
+
+  @@index([customerId, createdAt])
+  @@index([orderMasterId])
+  @@index([isDraft])
+}
+
+model Attachment {
+  id               String          @id @default(cuid())
+  customerId       String?
+  customer         Customer?       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderMasterId    String?
+  order            OrderMaster?    @relation(fields: [orderMasterId], references: [id], onDelete: SetNull)
+  logisticsOrderId String?
+  logisticsOrder   LogisticsOrder? @relation(fields: [logisticsOrderId], references: [id], onDelete: SetNull)
+  orderItemId      String?
+  orderItem        OrderItem?      @relation("ItemAttachments", fields: [orderItemId], references: [id], onDelete: SetNull)
+  noteId           String?
+  note             Note?           @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  filename         String
+  storedName       String
+  mimeType         String
+  size             Int
+  kind             String          @default("IMAGE") // IMAGE | DOCUMENT | OTHER
+  url              String
+  storageDriver    String          @default("local")
+  uploadedById     String?
+  uploadedBy       User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime        @default(now())
+
+  itemImageFor OrderItem[] @relation("ItemImage")
+
+  @@index([customerId])
+  @@index([orderMasterId])
+  @@index([orderItemId])
+}
+
+model AuditLog {
+  id         String    @id @default(cuid())
+  actorId    String?
+  actor      User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorName  String    @default("system")
+  actorRole  String    @default("SYSTEM")
+  action     String
+  entityType String
+  entityId   String
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  summary    String    @default("")
+  beforeJson String?
+  afterJson  String?
+  ip         String    @default("")
+  userAgent  String    @default("")
+  createdAt  DateTime  @default(now())
+
+  @@index([entityType, entityId])
+  @@index([customerId, createdAt])
+  @@index([createdAt])
+}
+
+model VersionSnapshot {
+  id            String       @id @default(cuid())
+  entityType    String
+  entityId      String
+  customerId    String?
+  customer      Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderMasterId String?
+  order         OrderMaster? @relation(fields: [orderMasterId], references: [id], onDelete: SetNull)
+  version       Int          @default(1)
+  action        String       @default("UPDATE")
+  label         String       @default("")
+  snapshotJson  String
+  diffJson      String?
+  createdById   String?
+  createdBy     User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+
+  @@index([entityType, entityId, version])
+  @@index([customerId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Follow-up engine (Ebbinghaus schedule)
+// ---------------------------------------------------------------------------
+
+model FollowUpRule {
+  id        String   @id @default(cuid())
+  day       Int      @unique
+  label     String
+  template  String   @default("")
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model FollowUpTask {
+  id            String    @id @default(cuid())
+  customerId    String
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  ruleDay       Int
+  dueDateKey    String // YYYY-MM-DD — makes generation idempotent
+  dueAt         DateTime
+  channel       String    @default("WEB")
+  status        String    @default("PENDING") // PENDING | DONE | SNOOZED | CANCELLED
+  title         String    @default("")
+  note          String    @default("")
+  completedAt   DateTime?
+  completedById String?
+  completedBy   User?     @relation("TaskCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  snoozedUntil  DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([customerId, ruleDay, dueDateKey])
+  @@index([status, dueAt])
+  @@index([customerId])
+}
+
+// ---------------------------------------------------------------------------
+// Notifications / PWA
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id         String    @id @default(cuid())
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type       String    @default("FOLLOWUP")
+  title      String
+  body       String    @default("")
+  payload    String    @default("{}")
+  dedupeKey  String?   @unique
+  isRead     Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+}
+
+model WebPushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String    @default("")
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+}
+
+// ---------------------------------------------------------------------------
+// Ops: settings, exports, backups
+// ---------------------------------------------------------------------------
+
+model Setting {
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model ExportLog {
+  id            String   @id @default(cuid())
+  customerId    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  format        String // PDF | JSON | CSV
+  fileName      String
+  rangeFrom     DateTime?
+  rangeTo       DateTime?
+  status        String   @default("SUCCESS") // SUCCESS | FAILED
+  error         String   @default("")
+  bytes         Int      @default(0)
+  requestedById String?
+  requestedBy   User?    @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  @@index([customerId, createdAt])
+}
+
+model BackupRecord {
+  id          String   @id @default(cuid())
+  filename    String
+  sizeBytes   Int      @default(0)
+  tableCounts String   @default("{}")
+  status      String   @default("READY") // READY | FAILED | RESTORED
+  trigger     String   @default("MANUAL") // MANUAL | CRON
+  note        String   @default("")
+  createdById String?
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
