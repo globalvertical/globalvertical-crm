@@ -1,10 +1,12 @@
 import { prisma } from '@/lib/prisma';
+import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
 import { api, acquireLock, getIp, getUserAgent, releaseLock } from '@/lib/http';
 import { badRequest, forbidden, notFound } from '@/lib/errors';
 import { ApiError } from '@/lib/errors';
 import { buildCustomerCsv, loadCustomerExport } from '@/lib/export-data';
 import { renderCustomerPdf, type PdfLocale, type PdfQuality } from '@/lib/pdf';
+import { readBlob, saveBlob } from '@/lib/storage';
 import { formatDateTime, parseDateInput, safeFilename } from '@/lib/utils';
 import { recordAudit } from '@/lib/audit';
 import { dateKey } from '@/lib/utils';
@@ -25,7 +27,7 @@ export const GET = api(
 
     const customer = await prisma.customer.findFirst({
       where: { id: params.id, deletedAt: null },
-      select: { id: true, name: true, code: true }
+      select: { id: true, name: true, code: true, updatedAt: true }
     });
     if (!customer) throw notFound('客户不存在');
 
@@ -141,15 +143,47 @@ export const GET = api(
 
         // high-resolution first, then step down until the file fits the 2 MB budget
         const lite = process.env.PDF_LITE === '1';
+        const cacheKey = `pdfcache/${crypto
+          .createHash('sha1')
+          .update(
+            [
+              customer.updatedAt.toISOString(),
+              data.items.length,
+              data.inquiries.length,
+              data.purchaseOrders.length,
+              data.logisticsOrders.length,
+              data.tracking.length,
+              data.notes.length,
+              from ? from.toISOString() : '',
+              to ? to.toISOString() : '',
+              locale,
+              lite ? 'lite' : 'full'
+            ].join('|')
+          )
+          .digest('hex')}.pdf`;
+
+        let cacheHit = false;
+        let buffer: Buffer | null = null;
         let quality: PdfQuality = lite ? 'medium' : 'high';
-        let buffer = await renderCustomerPdf(data, { exportedBy: user.name, locale, quality });
-        if (!lite && buffer.byteLength > PDF_BUDGET_BYTES) {
-          quality = 'medium';
-          buffer = await renderCustomerPdf(data, { exportedBy: user.name, locale, quality });
+        try {
+          buffer = await readBlob(cacheKey);
+          cacheHit = true;
+        } catch {
+          buffer = null;
         }
-        if (!lite && buffer.byteLength > PDF_BUDGET_BYTES) {
-          quality = 'low';
+
+        if (!buffer) {
+          quality = lite ? 'medium' : 'high';
           buffer = await renderCustomerPdf(data, { exportedBy: user.name, locale, quality });
+          if (!lite && buffer.byteLength > PDF_BUDGET_BYTES) {
+            quality = 'medium';
+            buffer = await renderCustomerPdf(data, { exportedBy: user.name, locale, quality });
+          }
+          if (!lite && buffer.byteLength > PDF_BUDGET_BYTES) {
+            quality = 'low';
+            buffer = await renderCustomerPdf(data, { exportedBy: user.name, locale, quality });
+          }
+          await saveBlob(cacheKey, buffer, 'application/pdf').catch(() => undefined);
         }
 
         const fileName = locale === 'en' ? `${baseName}-en.pdf` : `${baseName}.pdf`;
@@ -185,7 +219,8 @@ export const GET = api(
             'Cache-Control': 'no-store',
             'X-Export-Time': formatDateTime(data.generatedAt),
             'X-Pdf-Quality': quality,
-            'X-Pdf-Bytes': String(buffer.byteLength)
+            'X-Pdf-Bytes': String(buffer.byteLength),
+            'X-Pdf-Cache': cacheHit ? 'hit' : 'miss'
           }
         });
       } catch (error) {

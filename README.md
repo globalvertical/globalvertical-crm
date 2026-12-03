@@ -7,7 +7,7 @@
 
 **界面风格**：米白 / 浅石色底 + 白色卡片 + 铜色与海军蓝点缀，明亮通透，不使用深色主视觉；PDF 使用同一套明亮版式（米白纸面、浅沙表头、铜色发丝线）。
 
-**公网永久地址**：<https://globalvertical-crm.taile5b846.ts.net>（登录账号 `GlobalVertical` / 密码 `GlobalVertical`，Tailscale Funnel 免费固定域名）
+**云端正式地址**：<https://globalvertical-crm.onrender.com>（登录账号 `globalvertical` / 密码 `GLOBALVERTICALraymond145`，GitHub → Render + Postgres 部署）
 
 **技术栈**：Next.js 14（App Router）· React 18 · TypeScript · Tailwind CSS · Prisma · SQLite（本地）/ PostgreSQL（Docker）· PDFKit（内嵌中文字体）· SSE 实时协作（轮询降级）· PWA + Web Push · node-cron Worker · Vitest
 
@@ -84,42 +84,42 @@ npm run worker
 - **桌面推送（Web Push）**：浏览器要求 HTTPS 或 localhost。局域网 HTTP 下，同事手机只能收到站内提醒与轮询更新（数据同步不受影响）；要全员桌面推送，请用 HTTPS 域名（Cloudflare Tunnel / Nginx + 证书）或内网自签证书。
 - 不要把这个 3000 端口映射到公网；外网访问请用 Tailscale / Cloudflare Tunnel 等加密通道。
 
-### 公网永久地址（任何网络都能打开，带登录门禁）
+### 云端正式地址（GitHub → Render + Postgres，任何网络可访问）
 
-**正式地址：https://globalvertical-crm.taile5b846.ts.net**
+**正式地址：https://globalvertical-crm.onrender.com**
 
 | 项目 | 值 |
 | --- | --- |
-| 登录账号 | `GlobalVertical` |
-| 登录密码 | `GlobalVertical` |
+| 登录账号 | `globalvertical` |
+| 登录密码 | `GLOBALVERTICALraymond145` |
 
-这个地址是固定不变的（不会像 quick tunnel 那样每次重启就换），实现方式全部免费：
+架构：
 
-- **Tailscale Funnel**：免费个人版把本机 `3000` 端口发布成 `https://globalvertical-crm.taile5b846.ts.net` 的 HTTPS 公网地址（不需要公网 IP、不需要买域名、不需要改路由器）；
-- **Tailscale 服务**：随 Windows 自动启动，设备名固定为 `globalvertical-crm`（改名会导致网址变化）；
-- **Windows 计划任务** `GlobalVertical CRM Server`：开机 30 秒后自动启动 Next.js 服务（SYSTEM 权限、失败自动重试 3 次），路径写在任务里；这台机器上首次启动约需 30-60 秒才能打开页面；
-- **电源设置**：已关闭交流电下的睡眠/休眠，保证 7×24 在线；仍建议接通电源并保持网络。
+- **代码**：GitHub 仓库 <https://github.com/globalvertical/globalvertical-crm>，Render 监听 `main` 自动部署；
+- **运行**：Render Web Service（Singapore，free 计划，Node 22），`CLOUD_DEPLOY=1` 关闭 standalone 输出，`npx next start` 监听 `$PORT`；
+- **数据库**：Render Postgres（Singapore），启动命令先执行 `scripts/cloud-bootstrap.mjs`：`prisma db push` → 空库时灌演示数据 → `scripts/cloud-admin.mjs` 校准管理员密码（不会清空客户数据）；
+- **文件/备份**：云上没有持久磁盘，`STORAGE_DRIVER=db` 把上传图片、PDF 备份 JSON 存进 Postgres 的 `FileBlob` 表；
+- **实时同步**：同一 Postgres + 进程内 SSE；断线自动轮询兜底；客户详情「更新动态」记录操作人、时间、字段前后值；
+- **保活**：`.github/workflows/keepalive.yml` 每 5 分钟由 GitHub Actions 请求一次 `/api/health`，避免 Render 免费实例休眠（免费 Web 服务无流量 15 分钟会睡）；
+- **PDF 云端精简模式**：`PDF_LITE=1` 只嵌入货物表缩略图、跳过 1600px 高清附录、只渲染一次，配合 1MB 中文字体子集（`SimHei-subset.ttf`）把导出从 7 分钟降到可用范围；本地/付费实例可去掉该变量获得完整高清版。
 
-日常维护：
+免费计划的限制（重要）：
 
-```powershell
-# 查看公网发布状态与地址
-tailscale funnel status
+- Render 免费 Web Service 15 分钟无请求会休眠，冷启动约 30-60 秒；打开一次即恢复；
+- **Render 免费 Postgres 创建后 30 天到期（本次到期日 2027-01-02）**，到期前请在 Render 升级为付费 Postgres（约 $6/月），或把 `DATABASE_URL` 换成 Neon/Supabase 免费 Postgres 并重新部署（数据用备份 JSON 迁移）；
+- 免费实例 512MB 内存，PDF 导出在冷启动后的第一次可能较慢，稍后重试即可。
 
-# 查看 Tailscale 是否在线
-tailscale status
+维护：
 
-# 查看/手动启动网站计划任务
-Get-ScheduledTask -TaskName 'GlobalVertical CRM Server'
-Start-ScheduledTask -TaskName 'GlobalVertical CRM Server'
+```bash
+# 代码更新：push 到 GitHub main，Render 自动部署
+# 环境变量/日志/重启：Render Dashboard → globalvertical-crm
+# 管理员密码：修改 Render 环境变量 ADMIN_LOGIN_PASSWORD 后重启服务
 ```
 
 - 未登录访问任何页面都会跳转 `/login`，接口一律 401；自助注册关闭（`REGISTRATION_OPEN=false`），账号只由管理员创建。
-- 登录框支持登录名（`GlobalVertical`）或邮箱。
-- 数据仍然在这台电脑的同一份 SQLite 数据库：任何人录入客户/订单/轨迹/备注，其他在线用户实时收到更新（SSE，断线自动轮询兜底），「更新动态」显示操作人与字段变化。
-- 公网 HTTPS 下 PWA / Web Push 可正常授权。
-- 安全提示：`GlobalVertical / GlobalVertical` 是内部共用初始口令，公网使用请尽快在「设置 → 用户与权限」为管理员设置更强密码，且不要把地址发到公开群。
-- 备用公网方案（临时地址，用于 Tailscale 不可用时）：`npm run start:public` 会启动 Cloudflare quick tunnel 并打印一个 `https://xxxx.trycloudflare.com` 地址，重启即变。
+- 登录框支持登录名（`globalvertical`，大小写不敏感）或邮箱。
+- 旧的 Tailscale 固定地址与 `npm run start:public` 仅保留为备用，不再作为正式入口。
 
 **重新灌入演示数据**（会清空业务表）：
 

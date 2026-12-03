@@ -3,7 +3,7 @@ name: Keep Render awake
 on:
   schedule:
     # Render free web services sleep after 15 minutes without traffic.
-    - cron: '*/10 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 jobs:
