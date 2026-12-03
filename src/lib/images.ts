@@ -20,6 +20,9 @@ export interface PreparedImage {
 }
 
 async function loadSharp(): Promise<((input: Buffer) => any) | null> {
+  // On low-CPU free hosts sharp's resize is the slowest part of PDF export;
+  // PDF_SHARP=off embeds the original bytes instead (budget fallback still applies).
+  if (process.env.PDF_SHARP === 'off') return null;
   try {
     const mod = await import('sharp');
     return (mod as unknown as { default: (input: Buffer) => any }).default;
