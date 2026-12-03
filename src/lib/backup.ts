@@ -1,8 +1,6 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
-import { backupRoot } from './storage';
+import { deleteBlob, readBlob, saveBlob } from './storage';
 import { recordAudit } from './audit';
 import { ApiError, badRequest, notFound } from './errors';
 
@@ -64,13 +62,7 @@ function hydrateRow(model: string, row: Record<string, unknown>): Record<string,
   return out;
 }
 
-async function ensureDir(): Promise<string> {
-  const dir = backupRoot();
-  await fs.mkdir(dir, { recursive: true });
-  return dir;
-}
-
-/** Dumps every table to a timestamped JSON file and records it. */
+/** Dumps every table to a timestamped JSON blob and records it. */
 export async function createBackup(options: {
   userId?: string | null;
   userName?: string;
@@ -78,7 +70,6 @@ export async function createBackup(options: {
   note?: string;
   trigger?: 'MANUAL' | 'CRON';
 } = {}) {
-  const dir = await ensureDir();
   const payload: BackupPayload = {
     version: 1,
     createdAt: new Date().toISOString(),
@@ -95,9 +86,8 @@ export async function createBackup(options: {
   }
 
   const filename = backupFileName();
-  const target = path.join(dir, filename);
   const json = JSON.stringify(payload);
-  await fs.writeFile(target, json, 'utf8');
+  await saveBlob(`backups/${filename}`, Buffer.from(json, 'utf8'), 'application/json');
 
   const record = await prisma.backupRecord.create({
     data: {
@@ -137,9 +127,8 @@ export async function listBackups(limit = 50) {
 
 export async function readBackupFile(filename: string): Promise<Buffer> {
   if (!/^backup-[0-9]{8}-[0-9]{6}\.json$/.test(filename)) throw badRequest('非法的备份文件名');
-  const target = path.join(backupRoot(), filename);
   try {
-    return await fs.readFile(target);
+    return await readBlob(`backups/${filename}`);
   } catch {
     throw notFound('备份文件不存在或已清理');
   }
@@ -147,7 +136,7 @@ export async function readBackupFile(filename: string): Promise<Buffer> {
 
 export async function deleteBackupFile(filename: string): Promise<void> {
   if (!/^backup-[0-9]{8}-[0-9]{6}\.json$/.test(filename)) throw badRequest('非法的备份文件名');
-  await fs.rm(path.join(backupRoot(), filename), { force: true });
+  await deleteBlob(`backups/${filename}`);
 }
 
 /**

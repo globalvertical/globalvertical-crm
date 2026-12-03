@@ -16,7 +16,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -609,3 +609,12 @@ model BackupRecord {
 
   @@index([createdAt])
 }
+
+model FileBlob {
+  key       String   @id
+  mimeType  String   @default("application/octet-stream")
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+}
+

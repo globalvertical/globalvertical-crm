@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { prisma } from './prisma';
 import { badRequest, notFound, tooLarge } from './errors';
 import { safeFilename } from './utils';
 
@@ -29,8 +30,11 @@ export const EXT_BY_MIME: Record<string, string> = {
   'text/plain': '.txt'
 };
 
-export function storageDriver(): 'local' | 's3' {
-  return (process.env.STORAGE_DRIVER || 'local').toLowerCase() === 's3' ? 's3' : 'local';
+export function storageDriver(): 'local' | 's3' | 'db' {
+  const driver = (process.env.STORAGE_DRIVER || 'local').toLowerCase();
+  if (driver === 's3') return 's3';
+  if (driver === 'db') return 'db';
+  return 'local';
 }
 
 export function uploadRoot(): string {
@@ -67,7 +71,7 @@ export interface StoredFile {
   storedName: string;
   url: string;
   size: number;
-  driver: 'local' | 's3';
+  driver: 'local' | 's3' | 'db';
   mimeType: string;
   filename: string;
 }
@@ -94,6 +98,10 @@ export async function saveUpload(input: {
   if (driver === 's3') {
     const { putObject } = await import('./s3');
     await putObject(storedName, input.buffer, input.mimeType);
+  } else if (driver === 'db') {
+    await prisma.fileBlob.create({
+      data: { key: `uploads/${storedName}`, mimeType: input.mimeType, size: input.buffer.byteLength, data: input.buffer }
+    });
   } else {
     const target = path.join(uploadRoot(), storedName);
     await fs.mkdir(path.dirname(target), { recursive: true });
@@ -112,9 +120,15 @@ export async function saveUpload(input: {
 
 export async function readUpload(storedName: string): Promise<Buffer> {
   assertSafeStoredName(storedName);
-  if (storageDriver() === 's3') {
+  const driver = storageDriver();
+  if (driver === 's3') {
     const { getObject } = await import('./s3');
     return getObject(storedName);
+  }
+  if (driver === 'db') {
+    const blob = await prisma.fileBlob.findUnique({ where: { key: `uploads/${storedName}` } });
+    if (!blob) throw notFound('文件不存在或已被清理');
+    return Buffer.from(blob.data);
   }
   const target = path.join(uploadRoot(), storedName);
   try {
@@ -126,13 +140,74 @@ export async function readUpload(storedName: string): Promise<Buffer> {
 
 export async function deleteUpload(storedName: string): Promise<void> {
   assertSafeStoredName(storedName);
-  if (storageDriver() === 's3') {
+  const driver = storageDriver();
+  if (driver === 's3') {
     const { deleteObject } = await import('./s3');
     await deleteObject(storedName);
     return;
   }
+  if (driver === 'db') {
+    await prisma.fileBlob.deleteMany({ where: { key: `uploads/${storedName}` } });
+    return;
+  }
   const target = path.join(uploadRoot(), storedName);
   await fs.rm(target, { force: true });
+}
+
+/**
+ * Generic durable blob storage used by backups (and anything not tied to an
+ * upload record). `key` is a stable path such as `backups/backup-....json`.
+ */
+export async function saveBlob(key: string, buffer: Buffer, mimeType = 'application/octet-stream'): Promise<void> {
+  const driver = storageDriver();
+  if (driver === 'db') {
+    await prisma.fileBlob.upsert({
+      where: { key },
+      create: { key, mimeType, size: buffer.byteLength, data: buffer },
+      update: { mimeType, size: buffer.byteLength, data: buffer }
+    });
+    return;
+  }
+  if (driver === 's3') {
+    const { putObject } = await import('./s3');
+    await putObject(key, buffer, mimeType);
+    return;
+  }
+  const target = path.join(backupRoot(), key);
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.writeFile(target, buffer);
+}
+
+export async function readBlob(key: string): Promise<Buffer> {
+  const driver = storageDriver();
+  if (driver === 'db') {
+    const blob = await prisma.fileBlob.findUnique({ where: { key } });
+    if (!blob) throw notFound('文件不存在或已被清理');
+    return Buffer.from(blob.data);
+  }
+  if (driver === 's3') {
+    const { getObject } = await import('./s3');
+    return getObject(key);
+  }
+  try {
+    return await fs.readFile(path.join(backupRoot(), key));
+  } catch {
+    throw notFound('文件不存在或已被清理');
+  }
+}
+
+export async function deleteBlob(key: string): Promise<void> {
+  const driver = storageDriver();
+  if (driver === 'db') {
+    await prisma.fileBlob.deleteMany({ where: { key } });
+    return;
+  }
+  if (driver === 's3') {
+    const { deleteObject } = await import('./s3');
+    await deleteObject(key);
+    return;
+  }
+  await fs.rm(path.join(backupRoot(), key), { force: true });
 }
 
 export function guessContentTypeFromName(name: string): string {
