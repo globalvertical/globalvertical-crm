@@ -25,3 +25,9 @@ try {
 } catch (error) {
   console.warn('[bootstrap] seed skipped:', error?.message ?? error);
 }
+
+try {
+  run('node scripts/cloud-admin.mjs');
+} catch (error) {
+  console.error('[bootstrap] admin bootstrap failed:', error?.message ?? error);
+}
