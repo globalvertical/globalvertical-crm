@@ -93,6 +93,7 @@ interface ImageMaps {
 function resolveFont(): string | null {
   const candidates = [
     process.env.PDF_FONT_PATH,
+    path.join(process.cwd(), 'public/fonts/SimHei-subset.ttf'),
     path.join(process.cwd(), 'public/fonts/SimHei.ttf'),
     'C:/Windows/Fonts/simhei.ttf',
     '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc'

@@ -7,7 +7,7 @@ export const maxDuration = 300;
 
 export async function GET() {
   const started = Date.now();
-  const fontPath = path.join(process.cwd(), 'public/fonts/SimHei.ttf');
+  const fontPath = path.join(process.cwd(), 'public/fonts/SimHei-subset.ttf');
   const exists = fs.existsSync(fontPath);
   const result: Record<string, unknown> = { exists, fontBytes: exists ? fs.statSync(fontPath).size : 0 };
 
