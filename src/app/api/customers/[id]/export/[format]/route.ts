@@ -140,13 +140,14 @@ export const GET = api(
         const locale: PdfLocale = requestedLang === 'en' || requestedLang === 'zh' ? (requestedLang as PdfLocale) : cookieLang === 'en' ? 'en' : 'zh';
 
         // high-resolution first, then step down until the file fits the 2 MB budget
-        let quality: PdfQuality = 'high';
+        const lite = process.env.PDF_LITE === '1';
+        let quality: PdfQuality = lite ? 'medium' : 'high';
         let buffer = await renderCustomerPdf(data, { exportedBy: user.name, locale, quality });
-        if (buffer.byteLength > PDF_BUDGET_BYTES) {
+        if (!lite && buffer.byteLength > PDF_BUDGET_BYTES) {
           quality = 'medium';
           buffer = await renderCustomerPdf(data, { exportedBy: user.name, locale, quality });
         }
-        if (buffer.byteLength > PDF_BUDGET_BYTES) {
+        if (!lite && buffer.byteLength > PDF_BUDGET_BYTES) {
           quality = 'low';
           buffer = await renderCustomerPdf(data, { exportedBy: user.name, locale, quality });
         }

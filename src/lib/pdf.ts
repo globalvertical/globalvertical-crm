@@ -123,12 +123,14 @@ function resolveLogo(): string | null {
 async function buildImages(data: CustomerExportData, quality: PdfQuality): Promise<ImageMaps> {
   const thumb = new Map<string, Buffer>();
   const hd = new Map<string, Buffer>();
+  const lite = process.env.PDF_LITE === '1';
   const hdMax = quality === 'high' ? 1600 : quality === 'medium' ? 1000 : 0;
   for (const item of data.items) {
     if (!item.image) continue;
     const small = await prepareImage(item.image, { maxWidth: 380, quality: 76 });
     thumb.set(item.id, small.buffer);
-    if (hdMax > 0) {
+    // Low-CPU cloud hosts skip the full-bleed HD appendix; table thumbnails remain.
+    if (hdMax > 0 && !lite) {
       const large = await prepareImage(item.image, { maxWidth: hdMax, quality: 82 });
       hd.set(item.id, large.buffer);
     }
